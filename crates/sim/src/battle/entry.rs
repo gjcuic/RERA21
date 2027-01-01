@@ -198,7 +198,7 @@ impl Battle {
             let Some(ui) = self.index_of(id) else {
                 return false;
             };
-            if self.units[ui].side != SIDE_PLAYER || !self.can_request_entry(ui, ti, kind, true) {
+            if !self.player_controls_at(ui) || !self.can_request_entry(ui, ti, kind, true) {
                 return false;
             }
             let cost = u32::from(self.entry_cost(ui, kind));
@@ -505,7 +505,9 @@ impl Battle {
             let mut need = 0u32;
             for &id in &batch {
                 let ui = self.index_of(id)?;
-                if self.units[ui].side != side {
+                if (player && !self.player_controls_at(ui))
+                    || (!player && self.units[ui].side != side)
+                {
                     return None;
                 }
                 // New orders reject units already queued (own or other facility).
@@ -595,7 +597,8 @@ impl Battle {
         }
         // A change of allegiance does not forbid industrial facilities.
         let industrial = matches!(kind, BuildingUse::Grinder | BuildingUse::BioReactor);
-        if (!industrial && self.is_controlled(u.id)) || self.is_carried(u.id) {
+        if ((!industrial && kind != BuildingUse::Service && self.is_controlled(u.id))
+            || self.is_carried(u.id)) {
             return false;
         }
         if self.control_links().any(|(c, _)| c == u.id) {
@@ -911,9 +914,12 @@ impl Battle {
 
     fn valid_entry_contact(&self, pending: PendingEnter, ui: usize, ti: usize) -> bool {
         self.units[ui].hp > 0
-            && self.units[ui].side == pending.side
+            && ((!pending.player && self.units[ui].side == pending.side)
+                || (pending.player && self.player_controls_at(ui)))
             && self.facility_structure_ok(ti, pending.kind)
-            && (self.units[ti].side == pending.side
+            && ((pending.player && pending.kind.allied_entry()
+                && self.service_owner(ti, SIDE_PLAYER))
+                || self.units[ti].side == pending.side
                 || (pending.kind.allied_entry() && self.service_owner(ti, pending.side))
                 || (pending.kind == BuildingUse::Garrison && self.units[ti].side == SIDE_NEUTRAL))
             && self.facility_unit_ok(ui, ti, pending.kind, false)
